@@ -72,7 +72,6 @@ Both are standalone pages. Download them and open them in a browser.
 
 | File | Description |
 |:--|:--|
-| `Excels/Traffic_Complexity_Scores_2.xlsx` | Published PRU complexity workbook: daily values per ANSP for 2017 to 2019. The `META` sheet defines the columns and formulas. |
 | `query` | Parquet file without an extension: daily complexity per ANSP and flight level, 2018 to 2019, BADA 3.13.1. |
 
 The validation outputs of the complexity software (`complexity_*.csv`, `ft_by_state*.csv`) are not stored in the repository.
@@ -99,16 +98,15 @@ The validation outputs of the complexity software (`complexity_*.csv`, `ft_by_st
 |:--|:--|
 | `BM.R`, `vignette.R` | Nothing beyond the packages |
 | `four_flow_situations.qmd` | Two extracts in `data-raw/`: `ftfm_four_boxes_2025-07-14.parquet` and `ftfm_four_boxes_20nm_2025-07-14.parquet` |
-| `compare_files.ipynb` | `cplx_raw.parquet` and `cplx_raw_13.parquet` |
-| `compare_files.R` | The same two files, the validation CSV files, and access to the PRU Oracle database |
+| `compare_files.ipynb` | `cplx_raw.parquet`, `cplx_raw_13.parquet` and the published workbook `Traffic_Complexity_Scores_2.xlsx` |
+| `compare_files.R` | The same two Parquet files, the validation CSV files, and access to the PRU Oracle database |
 | `point_profiles.R` | Access to the PRU Oracle database |
 | `flight_info_regions.R` | A local airspace file (its path is hard-coded) and objects created in other sessions |
 
-Parquet files are excluded by `.gitignore`, so the extracts above are not in the repository.
+Parquet and Excel files are excluded by `.gitignore`, so the files above are not in the repository.
 
-Some scripts also need small changes before they run:
+Some scripts also cannot be run from top to bottom:
 
-- `compare_files.ipynb` reads the Excel workbook from the project root, but it is now in `Excels/`.
 - `compare_files.R`, `point_profiles.R` and `flight_info_regions.R` use some objects before, or without, creating them. Run them in sections, not from top to bottom.
 
 ### Rendering the report

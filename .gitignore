@@ -41,6 +41,12 @@ data-raw/
 complexity_*.csv
 ft_by_state*.csv
 
+# Excel files
+Excels/
+*.xls
+*.xlsx
+*.xlsm
+
 # Scratch plot written by point_profiles.R
 vectors_mean_3d.html
 
