@@ -1,18 +1,50 @@
+# R
+.Rproj.user/
+.Rhistory
+.RData
+.Ruserdata
+.Renviron
+Rplots.pdf
 
-# Python cache files
+# Quarto and knitr
+.quarto/
+_site/
+*_files/
+*_cache/
+
+# Python
 __pycache__/
 *.py[cod]
-
-# Virtual environments
 .venv/
 venv/
-
-# Jupyter temporary files
 .ipynb_checkpoints/
 
-# Environment variables and secrets
-.env
+# Logs and Oracle client files (can contain server names and usernames)
+*.log
+*.trc
+tnsnames.ora
+sqlnet.ora
+*.sso
+*.p12
 
-# Data files
-# *.csv
+# Secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Data extracts
+data-raw/
 *.parquet
+
+# Scratch plot written by point_profiles.R
+vectors_mean_3d.html
+
+# Editors and operating systems
+.vscode/
+.positron/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+~$*

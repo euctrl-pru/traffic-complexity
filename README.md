@@ -85,7 +85,6 @@ Main columns in the software output: `UNIT_CODE` (airspace unit), `FL` (flight l
 | File | Description |
 |:--|:--|
 | `.here` | Marks the project root for the R package `here`. |
-| `sqlnet.log` | Oracle client error log, not needed by any script. |
 | [.github/workflows/publish-html.yml](.github/workflows/publish-html.yml) | Publishes the latest HTML file to GitHub Pages. |
 
 ## Running the code
