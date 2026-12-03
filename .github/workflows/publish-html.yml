@@ -1,0 +1,53 @@
+name: Publish latest HTML to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**.html"
+      - ".github/workflows/publish-html.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # full history, needed to find the last commit of each file
+
+      # Most recently committed .html wins; files from the same commit are
+      # ordered alphabetically and the first one is used.
+      - name: Select latest HTML file
+        run: |
+          latest=$(
+            git ls-files '*.html' | while IFS= read -r file; do
+              printf '%s\t%s\n' "$(git log -1 --format=%ct -- "$file")" "$file"
+            done | LC_ALL=C sort -t "$(printf '\t')" -k1,1nr -k2,2 | sed -n '1p' | cut -f2-
+          )
+          if [ -z "$latest" ]; then
+            echo "::error::No .html file is tracked in this repository"
+            exit 1
+          fi
+          mkdir _site
+          cp -- "$latest" _site/index.html
+          echo "Publishing \`$latest\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v5
