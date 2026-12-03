@@ -37,6 +37,10 @@ sqlnet.ora
 data-raw/
 *.parquet
 
+# Validation outputs, not for publication
+complexity_*.csv
+ft_by_state*.csv
+
 # Scratch plot written by point_profiles.R
 vectors_mean_3d.html
 

@@ -73,12 +73,9 @@ Both are standalone pages. Download them and open them in a browser.
 | File | Description |
 |:--|:--|
 | `Excels/Traffic_Complexity_Scores_2.xlsx` | Published PRU complexity workbook: daily values per ANSP for 2017 to 2019. The `META` sheet defines the columns and formulas. |
-| `Excels/complexity_<date>_PRU<version>_BADA<version>.csv` | Output of the complexity software for one day, per airspace unit and flight level. **Tab-separated** despite the extension. The days are 15 January, 7 April and 26 May 2019. The `_noctfm` suffix marks a separate run variant. |
-| `Excels/ft_by_state.csv` | Difference in `FT` per airspace unit between PRU 1.2 and PRU 1.3. |
-| `Excels/ft_by_state_1.2_vs_1.3.csv` | Difference in `TXS` per airspace unit between BADA 3.13 and BADA 3.16. The file name does not match the content. |
 | `query` | Parquet file without an extension: daily complexity per ANSP and flight level, 2018 to 2019, BADA 3.13.1. |
 
-Main columns in the software output: `UNIT_CODE` (airspace unit), `FL` (flight level), `FT` (flight time), `TX` (interaction time), and `TXH`, `TXV`, `TXS` (horizontal, vertical and speed interactions). The SQL in `compare_files.R` divides the time columns by 12 to get hours.
+The validation outputs of the complexity software (`complexity_*.csv`, `ft_by_state*.csv`) are not stored in the repository.
 
 ### Other files
 
@@ -103,7 +100,7 @@ Main columns in the software output: `UNIT_CODE` (airspace unit), `FL` (flight l
 | `BM.R`, `vignette.R` | Nothing beyond the packages |
 | `four_flow_situations.qmd` | Two extracts in `data-raw/`: `ftfm_four_boxes_2025-07-14.parquet` and `ftfm_four_boxes_20nm_2025-07-14.parquet` |
 | `compare_files.ipynb` | `cplx_raw.parquet` and `cplx_raw_13.parquet` |
-| `compare_files.R` | The same two files, and access to the PRU Oracle database |
+| `compare_files.R` | The same two files, the validation CSV files, and access to the PRU Oracle database |
 | `point_profiles.R` | Access to the PRU Oracle database |
 | `flight_info_regions.R` | A local airspace file (its path is hard-coded) and objects created in other sessions |
 
@@ -111,7 +108,7 @@ Parquet files are excluded by `.gitignore`, so the extracts above are not in the
 
 Some scripts also need small changes before they run:
 
-- `compare_files.R` and `compare_files.ipynb` read the CSV and Excel files from the project root, but these are now in `Excels/`.
+- `compare_files.ipynb` reads the Excel workbook from the project root, but it is now in `Excels/`.
 - `compare_files.R`, `point_profiles.R` and `flight_info_regions.R` use some objects before, or without, creating them. Run them in sections, not from top to bottom.
 
 ### Rendering the report
