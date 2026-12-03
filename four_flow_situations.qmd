@@ -1,0 +1,499 @@
+---
+title: "Local air traffic flow structure sketch"
+---
+
+
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(echo = FALSE)
+```
+
+# Introduction
+
+This document shows different edge-case patterns of air traffic flow inside a small spatial cell: one-way flow, two-way flow on a single axis, crossing flows and mixed flow. Two measures are used to describe each pattern - *mean resultant length* and *orientation tensor* and their definition is given later. The mean resultant length is named $R$ and the orientation tensor has three eigenvalues $\lambda_1 \ge \lambda_2 \ge \lambda_3$. The 3D plots below are interactive and can be rotated and zoomed.
+
+```{r}
+#| label: load-packages
+#| message: false
+#| warning: false
+library(dplyr)
+library(plotly)
+library(arrow)
+library(here)
+library(knitr)
+```
+
+```{r}
+#| label: load-data
+ftfm <- read_parquet(here("data-raw", "ftfm_four_boxes_2025-07-14.parquet"))
+```
+
+The data are flight-plan (FTFM) trajectories. We analyze 4 specific boxes. The extract contains `{r} format(nrow(ftfm), big.mark = ",")` points from `{r} format(n_distinct(ftfm$flight_id), big.mark = ",")` flights. These are all the flights that have a point inside one of the four boxes between 08:00 and 12:00 UTC. Each box is analysed on a 30-minute window within that period.
+
+## Boxes and time windows
+
+```{r}
+#| label: define-boxes
+# Busiest 30 minutes of each box (5-minute steps between 08:00 and 12:00 UTC)
+windows <- list(
+  one_way  = c("2025-07-14 08:15:00", "2025-07-14 08:45:00"),
+  two_way  = c("2025-07-14 09:10:00", "2025-07-14 09:40:00"),
+  crossing = c("2025-07-14 10:55:00", "2025-07-14 11:25:00"),
+  mixed    = c("2025-07-14 10:50:00", "2025-07-14 11:20:00")
+)
+
+boxes <- list(
+  one_way  = c(left = 0.00,  bottom = 50.25, right = 0.25,  top = 50.50),
+  two_way  = c(left = 9.00,  bottom = 50.25, right = 9.25,  top = 50.50),
+  crossing = c(left = 12.50, bottom = 45.25, right = 12.75, top = 45.50),
+  mixed    = c(left = 0.00,  bottom = 51.75, right = 0.25,  top = 52.00)
+)
+
+box_table <- data.frame(
+  situation = c("One-way flow", "Two-way flow on one axis", "Crossing flows", "Mixed flow"),
+  left = sapply(boxes, `[[`, "left"),
+  right = sapply(boxes, `[[`, "right"),
+  bottom = sapply(boxes, `[[`, "bottom"),
+  top = sapply(boxes, `[[`, "top"),
+  start = sapply(windows, `[`, 1),
+  end = sapply(windows, `[`, 2)
+)
+kable(
+  box_table,
+  row.names = FALSE,
+  digits = 2,
+  col.names = c("Situation", "West (°E)", "East (°E)", "South (°N)", "North (°N)", "Window start (UTC)", "Window end (UTC)"),
+  caption = "Boxes and 30-minute windows, all altitudes."
+)
+```
+
+
+Each box uses the 30-minute window with the most segments in that box, chosen from start times in 5-minute steps between 08:00 and 12:00 UTC. The windows therefore differ between boxes, and the boxes are not compared at the same clock time.
+
+# Measures
+
+## Segments and direction vectors
+
+A trajectory is a sequence of timed waypoints. Each pair of consecutive waypoints of the same flight is a segment. A segment belongs to a box if its start point is inside the box and the box's 30-minute window. Each segment is then reduced to a unit vector $\hat{v}_i = (u_i, v_i, w_i)$ pointing along it, so every segment has the same weight, whatever its length or speed.
+
+## Mean resultant length
+
+The mean resultant length is the length of the average of the $N$ unit vectors:
+
+$$R = \left\lVert \frac{1}{N}\sum_{i=1}^{N}\hat{v}_i \right\rVert, \qquad 0 \le R \le 1.$$
+
+$R$ is close to 1 when all segments point the same way. Opposing flows cancel in the average, so $R$ is close to 0 for balanced two-way traffic.
+
+## Orientation tensor
+
+The orientation tensor is the $3\times 3$ matrix
+
+$$T = \frac{1}{N}\sum_{i=1}^{N}\hat{v}_i\hat{v}_i^{\top}.$$
+
+This matrix has three eigenvectors and three eigenvalues. The eigenvectors indicate the main directions along which the aircraft trajectories are oriented. Its eigenvalues $\lambda_1 \ge \lambda_2 \ge \lambda_3$ sum to 1, since Tr$(T) = 1$. Each of the eigenvalues is used as a measure of flow in the corresponding principal direction. As we see in the next section, a value of $\lambda_1$ close to 1 indicates predominantly one-way flow. Note that we cannot distinguish between opposite directions along the same axis using $T$ alone. This means that flow on one axis may be bidirectional and it will result in large $\lambda_1$ again. That is why, we cannot look at the eigenvalues alone. What we can use to distinguish whether traffic has opposite directions along the same axis is the mean resultant length $R$.
+
+
+
+## Reading $R$ and the eigenvalues together
+
+| Pattern | $R$ | $\lambda_1$ | $\lambda_2$ |
+|:--|:--|:--|:--|
+| One-way flow | near 1 | near 1 | near 0 |
+| Two-way flow on one axis | near 0 | near 1 | near 0 |
+| Crossing flows of similar size, or scattered headings | low to moderate | near 0.5 | near 0.5 |
+
+Crossing flows of similar size and scattered headings both give $\lambda_1 \approx \lambda_2 \approx 0.5$, so the eigenvalues cannot separate them. Crossing flow of unequal size give a larger $\lambda_1$ than $\lambda_2$. 
+
+## Method
+
+The heading counts and the compass histogram in each plot are given to help interpret the eigenvalues.
+
+
+
+
+```{r}
+#| label: load-helpers
+source(here("flow_helpers.R"))
+```
+
+## Main flows
+
+This is an extra component which is added on the plots below. It serves as an aid to identify the main flow directions. The number of main flows is decided only from the headings, so 2D information is used. If the largest eigenvalue of the horizontal $2\times 2$ tensor is at least 0.85, the traffic is considered to lie on one axis. Below 0.85, the horizontal directions are split into two clusters with k-means. The thresholds are arbitrary.
+
+## 3D plot
+
+Each segment (two subsequent points from the flight plan) is drawn as a thin blue arrow from its start point to the next waypoint of the flight, so the length of the arrow is the true length of the segment. A segment starts inside the box but can end well outside it, so some arrows extend beyond the box. The thick red arrow is the mean vector and the coloured arrows mark the detected main flows. These two kinds of arrow have a fixed length chosen for readability, and they show direction only. Dashed lines are the principal axes of the orientation tensor, with lengths proportional to their eigenvalues. The compass histogram on the right counts segment headings in 10° bins, with north at the top. Hovering over a blue arrow shows the flight and the speed.
+
+```{r}
+#| label: compute-situations
+segs <- Map(\(b, w) build_segments(ftfm, b, w), boxes, windows)
+meas <- lapply(segs, measure_flow)
+
+situation_names <- c(
+  one_way = "One-way flow", two_way = "Two-way flow on one axis",
+  crossing = "Crossing flows", mixed = "Mixed flow"
+)
+summary_tbl <- bind_rows(lapply(names(meas), \(nm) measure_row(meas[[nm]], situation_names[[nm]])))
+```
+
+# Four situations
+
+## One-way flow
+
+The box lies over the English Channel, off the south coast of England.
+
+```{r}
+#| label: plot-one-way
+plot_situation(segs$one_way, meas$one_way, boxes$one_way, windows$one_way)
+```
+
+```{r}
+#| label: values-one-way
+kable(measure_row(meas$one_way)[-1], digits = 3,
+      col.names = c("Segments", "Flights", "$R$", "$\\lambda_1$", "$\\lambda_2$", "$\\lambda_3$", "Horizontal $\\lambda_1$", "Difference $\\lambda_1 - \\lambda_2$"))
+```
+
+```{r}
+#| label: sectors-one-way
+kable(as.data.frame(rbind(sector_counts(segs$one_way))), row.names = FALSE,
+      caption = "Segments per 45° heading sector (degrees clockwise from north).")
+```
+
+The `{r} meas$one_way$n` segments from `{r} meas$one_way$flights` flights give $R =$ `{r} fmt(meas$one_way$R)`, $\lambda_1 =$ `{r} fmt(meas$one_way$lambda[1])`, $\lambda_2 =$ `{r} fmt(meas$one_way$lambda[2])` and $\lambda_3 =$ `{r} fmt(meas$one_way$lambda[3], 3)`. Both $R$ and $\lambda_1$ are close to 1, so the traffic runs along one axis and in one direction, as seen in the plot. `{r} fmt(100 * top_share(segs$one_way), 0)`% of the segments fall in the busiest 45° heading sector (heading between `{r} fmt(top_sector_range(segs$one_way)[1], 0)`° and `{r} fmt(top_sector_range(segs$one_way)[2], 0)`°). The flow detector finds `{r} meas$one_way$type`: `{r} describe_flows(meas$one_way)`. The smallest eigenvalue is close to 0, so the segments are almost level.
+
+### One-way flow by flight-level band
+
+The same box and 30-minute window are now split into three flight-level bands, using the altitude of the start point of each segment: from FL0 to FL100 (terminal airspace), from FL100 to FL245 (lower airspace) and above FL245 (upper airspace). The band limits are inclusive, so a point at exactly FL100 or FL245 would count in two bands.
+
+```{r}
+#| label: bands-first-box
+bands1 <- list(
+  terminal = list(label = "FL0 to FL100 (terminal)", alt = c(0, 100)),
+  lower    = list(label = "FL100 to FL245 (lower)", alt = c(100, 245)),
+  upper    = list(label = "Above FL245 (upper)", alt = c(245, Inf))
+)
+# Bands with fewer segments than this are not analysed
+min_seg1 <- 10
+
+segs1 <- lapply(bands1, \(b) build_segments(ftfm, boxes$one_way, windows$one_way, alt = b$alt))
+meas1 <- lapply(segs1, \(s) if (nrow(s) >= min_seg1) measure_flow(s) else NULL)
+
+# Same layout as the tables of the 20 NM part: one row per band
+rows1 <- lapply(names(bands1), \(b) {
+  if (is.null(meas1[[b]])) {
+    data.frame(band = bands1[[b]]$label, segments = nrow(segs1[[b]]), flights = n_distinct(segs1[[b]]$flight_id),
+               R = NA_real_, lambda1 = NA_real_, lambda2 = NA_real_, lambda3 = NA_real_,
+               horizontal_lambda1 = NA_real_, lambda_diff = NA_real_)
+  } else {
+    r <- measure_row(meas1[[b]], bands1[[b]]$label)
+    names(r)[1] <- "band"
+    r
+  }
+})
+```
+
+```{r}
+#| label: plot-first-box-terminal
+plot_band(segs1$terminal, meas1$terminal, boxes$one_way, windows$one_way, bands1$terminal, min_seg1)
+```
+
+```{r}
+#| label: plot-first-box-lower
+plot_band(segs1$lower, meas1$lower, boxes$one_way, windows$one_way, bands1$lower, min_seg1)
+```
+
+```{r}
+#| label: plot-first-box-upper
+plot_band(segs1$upper, meas1$upper, boxes$one_way, windows$one_way, bands1$upper, min_seg1)
+```
+
+```{r}
+#| label: values-first-box-bands
+kable(
+  do.call(rbind, rows1), row.names = FALSE, digits = 3,
+  col.names = c("Band", "Segments", "Flights", "$R$", "$\\lambda_1$", "$\\lambda_2$", "$\\lambda_3$", "Horizontal $\\lambda_1$", "Difference $\\lambda_1 - \\lambda_2$")
+)
+```
+
+```{r}
+#| label: sectors-first-box-bands
+sectors1 <- do.call(rbind, lapply(segs1, \(s) as.integer(sector_counts(s))))
+colnames(sectors1) <- sector_labels
+kable(
+  data.frame(Band = sapply(bands1, `[[`, "label"), sectors1, check.names = FALSE, row.names = NULL),
+  caption = "Segments per 45° heading sector (degrees clockwise from north)."
+)
+```
+
+The box has `{r} segs1$terminal |> nrow()` segments in the terminal band, `{r} nrow(segs1$lower)` in the lower band and `{r} nrow(segs1$upper)` in the upper band, against `{r} meas$one_way$n` for all altitudes together. The three bands add up to `{r} sum(sapply(segs1, nrow))` segments, against `{r} meas$one_way$n` for all altitudes together. A larger sum would mean that segments starting exactly at FL100 or FL245 are counted in two bands. Bands with fewer than `{r} min_seg1` segments are not analysed, so the table shows NA and the plot is replaced by a note.
+
+## Two-way flow on one axis
+
+The box lies northeast of Frankfurt am Main, Germany.
+
+```{r}
+#| label: plot-two-way
+plot_situation(segs$two_way, meas$two_way, boxes$two_way, windows$two_way)
+```
+
+```{r}
+#| label: values-two-way
+kable(measure_row(meas$two_way)[-1], digits = 3,
+      col.names = c("Segments", "Flights", "$R$", "$\\lambda_1$", "$\\lambda_2$", "$\\lambda_3$", "Horizontal $\\lambda_1$", "Difference $\\lambda_1 - \\lambda_2$"))
+```
+
+```{r}
+#| label: sectors-two-way
+kable(as.data.frame(rbind(sector_counts(segs$two_way))), row.names = FALSE,
+      caption = "Segments per 45° heading sector (degrees clockwise from north).")
+```
+
+Here $R =$ `{r} fmt(meas$two_way$R)` is small, but $\lambda_1 =$ `{r} fmt(meas$two_way$lambda[1])` is large ($\lambda_2 =$ `{r} fmt(meas$two_way$lambda[2])`, $\lambda_3 =$ `{r} fmt(meas$two_way$lambda[3], 3)`, `{r} meas$two_way$n` segments from `{r} meas$two_way$flights` flights). The two values together show traffic on a single axis in both directions: segments flying in nearly opposite directions cancel in the mean vector, but they lie on the same line, so the tensor keeps one dominant axis. The flow detector finds `{r} meas$two_way$type`: `{r} describe_flows(meas$two_way)`. The two headings are `{r} fmt(heading_gap(meas$two_way), 0)`° apart.
+
+## Crossing flows
+
+The box lies east of Venice, on the northern Adriatic coast.
+
+```{r}
+#| label: plot-crossing
+plot_situation(segs$crossing, meas$crossing, boxes$crossing, windows$crossing)
+```
+
+```{r}
+#| label: values-crossing
+kable(measure_row(meas$crossing)[-1], digits = 3,
+      col.names = c("Segments", "Flights", "$R$", "$\\lambda_1$", "$\\lambda_2$", "$\\lambda_3$", "Horizontal $\\lambda_1$", "Difference $\\lambda_1 - \\lambda_2$"))
+```
+
+```{r}
+#| label: sectors-crossing
+kable(as.data.frame(rbind(sector_counts(segs$crossing))), row.names = FALSE,
+      caption = "Segments per 45° heading sector (degrees clockwise from north).")
+```
+
+Here $\lambda_1 =$ `{r} fmt(meas$crossing$lambda[1])` and $\lambda_2 =$ `{r} fmt(meas$crossing$lambda[2])`, with $\lambda_3 =$ `{r} fmt(meas$crossing$lambda[3], 3)` and $R =$ `{r} fmt(meas$crossing$R)`. The flow detector finds `{r} meas$crossing$type`: `{r} describe_flows(meas$crossing)`, `{r} fmt(heading_gap(meas$crossing), 0)`° apart, and the headings occupy `{r} n_sectors(segs$crossing)` of the 8 sectors (at least 5% of segments each). The two groups are not equally busy, so $\lambda_1$ is larger than $\lambda_2$, and the two flows are not opposite, so they do not cancel in the mean vector. The eigenvalues alone cannot tell two crossing flows from scattered headings. Note that in this box we have only `{r} meas$crossing$n` segments from `{r} meas$crossing$flights` flights, which makes the estimates uncertain.
+
+## Mixed flow
+
+The box lies northeast of London and includes the area around London Stansted airport.
+
+```{r}
+#| label: plot-mixed
+plot_situation(segs$mixed, meas$mixed, boxes$mixed, windows$mixed)
+```
+
+```{r}
+#| label: values-mixed
+kable(measure_row(meas$mixed)[-1], digits = 3,
+      col.names = c("Segments", "Flights", "$R$", "$\\lambda_1$", "$\\lambda_2$", "$\\lambda_3$", "Horizontal $\\lambda_1$", "Difference $\\lambda_1 - \\lambda_2$"))
+```
+
+```{r}
+#| label: sectors-mixed
+kable(as.data.frame(rbind(sector_counts(segs$mixed))), row.names = FALSE,
+      caption = "Segments per 45° heading sector (degrees clockwise from north).")
+```
+
+Both $R =$ `{r} fmt(meas$mixed$R)` and $\lambda_1 =$ `{r} fmt(meas$mixed$lambda[1])` are low, and $\lambda_2 =$ `{r} fmt(meas$mixed$lambda[2])` is not much smaller than $\lambda_1`. The headings occupy `{r} n_sectors(segs$mixed)` of the 8 sectors (at least $5\%$ of segments each), so the traffic is spread over most directions. From this and the previous example we see that when the two largest eigenvalues are close to each other, we cannot distinguis between two flows and flows in more directions simply from eigenvalues and $R$. This suggest the need for further measures. In particular, the vertical eigenvalue $\lambda_3$ provides additional information about the spread in the vertical direction. The flow detector reports on the plot `{r} meas$mixed$type` (`{r} describe_flows(meas$mixed)`), but because we initialize k-means with two clusters, the split should not be interpreted as two real flows ihn this case. The vertical eigenvalue $\lambda_3 =$ `{r} fmt(meas$mixed$lambda[3], 3)` is the largest of the four boxes. We can explain this by the fact that this box is close to an airport and a larger vertical component is expected near an airport, but this is not tested yet.
+
+# Comparison
+
+```{r}
+#| label: comparison-table
+kable(
+  summary_tbl, digits = 3,
+  col.names = c("Situation", "Segments", "Flights", "$R$", "$\\lambda_1$", "$\\lambda_2$", "$\\lambda_3$", "Horizontal $\\lambda_1$", "Difference $\\lambda_1 - \\lambda_2$"),
+  caption = "Mean resultant length and orientation tensor eigenvalues for the four boxes."
+)
+```
+
+$R$ is highest for the one-way box (`{r} fmt(meas$one_way$R)`) and close to zero for the two-way (`{r} fmt(meas$two_way$R)`) and mixed (`{r} fmt(meas$mixed$R)`) boxes. The crossing box lies in between (`{r} fmt(meas$crossing$R)`): its two flows are `{r} fmt(heading_gap(meas$crossing), 0)`° apart, so they do not cancel each other in the mean vector. Among the boxes with low $R$, $\lambda_1$ separates the two-way box (`{r} fmt(meas$two_way$lambda[1])`) from the mixed box (`{r} fmt(meas$mixed$lambda[1])`), where $\lambda_2$ (`{r} fmt(meas$mixed$lambda[2])`) is not much smaller. The crossing and mixed boxes can be told apart from their heading distribution: the crossing box has `{r} n_sectors(segs$crossing)` populated sectors and the mixed box `{r} n_sectors(segs$mixed)`.
+
+# Aspects to think about
+
+- A segment is counted only where it starts, so legs that cross a box without a waypoint inside it are not counted. If the box is big enough we probably don't encounter many such cases.
+
+- With 30 minutes, the segment counts per box range only from `{r} min(sapply(meas, function(m) m$n))` to `{r} max(sapply(meas, function(m) m$n))` just in the 4 cases we look at.
+- $R$ and the eigenvalues are biased for small samples. I need to test random set of headings and see at what threshold it is likely that the observed values could arise by chance.
+- $\lambda_1 \approx \lambda_2$ does not distinguish crossing flows from scattered headings.
+- Climb and descent gradients are shallow (small angle related to the horizontal), so the third eigenvalue stays small even where aircraft climb or descend. It is because climb angles are small compared with the range of headings. An airliner descending to land follows about a 3° slope. For a 3° climb, $w = \text{sin} 3° \approx 0.05$.
+
+# After first remarks from Quinten
+
+## Boxes of approximately 20 × 20 NM
+
+The four situations are repeated with larger boxes of about 20 × 20 NM. The boxes in the first part are about 10 × 15 NM. Each larger box contains the corresponding smaller box, and the same 30-minute windows are used.
+
+```{r}
+#| label: define-boxes-20nm
+# The text of this part was written for all altitudes. Re-read it after changing the band.
+# Flight-level band for the larger boxes: c(lower, upper); -Inf / Inf mean no limit.
+# Below FL100: c(-Inf, 100); FL100-FL245: c(100, 245); above FL245: c(245, Inf)
+alt_band20 <- c(-Inf, Inf)
+
+boxes20 <- list(
+  one_way  = c(left = -0.13, bottom = 50.21, right = 0.39,  top = 50.54),
+  two_way  = c(left = 8.86,  bottom = 50.21, right = 9.38,  top = 50.54),
+  crossing = c(left = 12.39, bottom = 45.21, right = 12.86, top = 45.54),
+  mixed    = c(left = -0.14, bottom = 51.71, right = 0.40,  top = 52.04)
+)
+
+# Side lengths in nautical miles (1 degree of latitude = 60 NM)
+box_table20 <- data.frame(
+  situation = unname(situation_names[names(boxes20)]),
+  left = sapply(boxes20, `[[`, "left"),
+  right = sapply(boxes20, `[[`, "right"),
+  bottom = sapply(boxes20, `[[`, "bottom"),
+  top = sapply(boxes20, `[[`, "top"),
+  ew_nm = sapply(boxes20, \(b) (b[["right"]] - b[["left"]]) * 60 * cos(mean(c(b[["bottom"]], b[["top"]])) * pi / 180)),
+  ns_nm = sapply(boxes20, \(b) (b[["top"]] - b[["bottom"]]) * 60),
+  start = sapply(windows, `[`, 1),
+  end = sapply(windows, `[`, 2)
+)
+kable(
+  box_table20,
+  row.names = FALSE,
+  digits = c(0, 2, 2, 2, 2, 1, 1, 0, 0),
+  col.names = c("Situation", "West (°E)", "East (°E)", "South (°N)", "North (°N)", "East-west (NM)", "North-south (NM)", "Window start (UTC)", "Window end (UTC)"),
+  caption = paste0("Boxes of about 20 × 20 NM and 30-minute windows, ", alt_label(alt_band20), ".")
+)
+```
+
+The flight-level band used for the larger boxes is: `{r} alt_label(alt_band20)`.
+
+```{r}
+#| label: load-data-20nm
+ftfm20 <- read_parquet(here("data-raw", "ftfm_four_boxes_20nm_2025-07-14.parquet"))
+```
+
+
+```{r}
+#| label: compute-situations-20nm
+segs20 <- Map(\(b, w) build_segments(ftfm20, b, w, alt = alt_band20), boxes20, windows)
+if (any(sapply(segs20, nrow) == 0)) {
+  stop("No segments in at least one box for this flight-level band and time window")
+}
+meas20 <- lapply(segs20, measure_flow)
+summary_tbl20 <- bind_rows(lapply(names(meas20), \(nm) measure_row(meas20[[nm]], situation_names[[nm]])))
+```
+
+## Four situations with the larger boxes
+
+### One-way flow
+
+The box lies over the English Channel, off the south coast of England.
+
+```{r}
+#| label: plot-one-way-20nm
+plot_situation(segs20$one_way, meas20$one_way, boxes20$one_way, windows$one_way, alt = alt_band20)
+```
+
+```{r}
+#| label: values-one-way-20nm
+kable(measure_row(meas20$one_way)[-1], digits = 3,
+      col.names = c("Segments", "Flights", "$R$", "$\\lambda_1$", "$\\lambda_2$", "$\\lambda_3$", "Horizontal $\\lambda_1$", "Difference $\\lambda_1 - \\lambda_2$"))
+```
+
+```{r}
+#| label: sectors-one-way-20nm
+kable(as.data.frame(rbind(sector_counts(segs20$one_way))), row.names = FALSE,
+      caption = "Segments per 45° heading sector (degrees clockwise from north).")
+```
+
+The `{r} meas20$one_way$n` segments from `{r} meas20$one_way$flights` flights give $R =$ `{r} fmt(meas20$one_way$R)`, $\lambda_1 =$ `{r} fmt(meas20$one_way$lambda[1])`, $\lambda_2 =$ `{r} fmt(meas20$one_way$lambda[2])` and $\lambda_3 =$ `{r} fmt(meas20$one_way$lambda[3], 3)`. Both $R$ and $\lambda_1$ are close to 1, so the traffic runs along one axis and in one direction, as seen in the plot. `{r} fmt(100 * top_share(segs20$one_way), 0)`% of the segments fall in the busiest 45° heading sector (heading between `{r} fmt(top_sector_range(segs20$one_way)[1], 0)`° and `{r} fmt(top_sector_range(segs20$one_way)[2], 0)`°). The flow detector finds `{r} meas20$one_way$type`: `{r} describe_flows(meas20$one_way)`.
+
+### Two-way flow on one axis
+
+The box lies northeast of Frankfurt am Main, Germany.
+
+```{r}
+#| label: plot-two-way-20nm
+plot_situation(segs20$two_way, meas20$two_way, boxes20$two_way, windows$two_way, alt = alt_band20)
+```
+
+```{r}
+#| label: values-two-way-20nm
+kable(measure_row(meas20$two_way)[-1], digits = 3,
+      col.names = c("Segments", "Flights", "$R$", "$\\lambda_1$", "$\\lambda_2$", "$\\lambda_3$", "Horizontal $\\lambda_1$", "Difference $\\lambda_1 - \\lambda_2$"))
+```
+
+```{r}
+#| label: sectors-two-way-20nm
+kable(as.data.frame(rbind(sector_counts(segs20$two_way))), row.names = FALSE,
+      caption = "Segments per 45° heading sector (degrees clockwise from north).")
+```
+
+Here $R =$ `{r} fmt(meas20$two_way$R)` is small, but $\lambda_1 =$ `{r} fmt(meas20$two_way$lambda[1])` is large ($\lambda_2 =$ `{r} fmt(meas20$two_way$lambda[2])`, $\lambda_3 =$ `{r} fmt(meas20$two_way$lambda[3], 3)`, `{r} meas20$two_way$n` segments from `{r} meas20$two_way$flights` flights). The two values together show traffic on a single axis in both directions: segments flying in nearly opposite directions cancel in the mean vector, but they lie on the same line, so the tensor keeps one dominant axis. The flow detector finds `{r} meas20$two_way$type`: `{r} describe_flows(meas20$two_way)`. The two headings are `{r} fmt(heading_gap(meas20$two_way), 0)`° apart.
+
+### Crossing flows
+
+The box lies east of Venice, on the northern Adriatic coast.
+
+```{r}
+#| label: plot-crossing-20nm
+plot_situation(segs20$crossing, meas20$crossing, boxes20$crossing, windows$crossing, alt = alt_band20)
+```
+
+```{r}
+#| label: values-crossing-20nm
+kable(measure_row(meas20$crossing)[-1], digits = 3,
+      col.names = c("Segments", "Flights", "$R$", "$\\lambda_1$", "$\\lambda_2$", "$\\lambda_3$", "Horizontal $\\lambda_1$", "Difference $\\lambda_1 - \\lambda_2$"))
+```
+
+```{r}
+#| label: sectors-crossing-20nm
+kable(as.data.frame(rbind(sector_counts(segs20$crossing))), row.names = FALSE,
+      caption = "Segments per 45° heading sector (degrees clockwise from north).")
+```
+
+Here $\lambda_1 =$ `{r} fmt(meas20$crossing$lambda[1])` and $\lambda_2 =$ `{r} fmt(meas20$crossing$lambda[2])`, with $\lambda_3 =$ `{r} fmt(meas20$crossing$lambda[3], 3)` and $R =$ `{r} fmt(meas20$crossing$R)`. The flow detector finds `{r} meas20$crossing$type`: `{r} describe_flows(meas20$crossing)`, `{r} fmt(heading_gap(meas20$crossing), 0)`° apart, and the headings occupy `{r} n_sectors(segs20$crossing)` of the 8 sectors (at least 5% of segments each). The two groups are not equally busy, so $\lambda_1$ is larger than $\lambda_2$, and the two flows are not opposite, so they do not cancel in the mean vector. The eigenvalues alone cannot tell two crossing flows from scattered headings. This box has `{r} meas20$crossing$n` segments from `{r} meas20$crossing$flights` flights, against `{r} meas$crossing$n` segments from `{r} meas$crossing$flights` flights in the smaller box, but the estimates are still uncertain.
+
+### Mixed flow
+
+The box lies northeast of London and includes the area around London Stansted airport.
+
+```{r}
+#| label: plot-mixed-20nm
+plot_situation(segs20$mixed, meas20$mixed, boxes20$mixed, windows$mixed, alt = alt_band20)
+```
+
+```{r}
+#| label: values-mixed-20nm
+kable(measure_row(meas20$mixed)[-1], digits = 3,
+      col.names = c("Segments", "Flights", "$R$", "$\\lambda_1$", "$\\lambda_2$", "$\\lambda_3$", "Horizontal $\\lambda_1$", "Difference $\\lambda_1 - \\lambda_2$"))
+```
+
+```{r}
+#| label: sectors-mixed-20nm
+kable(as.data.frame(rbind(sector_counts(segs20$mixed))), row.names = FALSE,
+      caption = "Segments per 45° heading sector (degrees clockwise from north).")
+```
+
+Both $R =$ `{r} fmt(meas20$mixed$R)` and $\lambda_1 =$ `{r} fmt(meas20$mixed$lambda[1])` are low, and $\lambda_2 =$ `{r} fmt(meas20$mixed$lambda[2])` is not much smaller than $\lambda_1$. The headings occupy `{r} n_sectors(segs20$mixed)` of the 8 sectors (at least 5% of segments each), so the traffic is spread over many directions. The flow detector reports `{r} meas20$mixed$type` (`{r} describe_flows(meas20$mixed)`), but k-means is always asked for two clusters, so the split should not be interpreted as two real flows. The third eigenvalue is $\lambda_3 =$ `{r} fmt(meas20$mixed$lambda[3], 3)`.
+
+## Comparison with the smaller boxes
+
+```{r}
+#| label: compare-box-sizes
+compare_sizes <- data.frame(
+  situation = unname(situation_names[names(meas)]),
+  seg_small = sapply(meas, \(m) m$n),
+  seg_20 = sapply(meas20, \(m) m$n),
+  R_small = sapply(meas, \(m) m$R),
+  R_20 = sapply(meas20, \(m) m$R),
+  l1_small = sapply(meas, \(m) m$lambda[1]),
+  l1_20 = sapply(meas20, \(m) m$lambda[1]),
+  l2_small = sapply(meas, \(m) m$lambda[2]),
+  l2_20 = sapply(meas20, \(m) m$lambda[2])
+)
+kable(
+  compare_sizes, row.names = FALSE, digits = 3,
+  col.names = c("Situation", "Segments (small box)", "Segments (20 NM box)", "$R$ (small)", "$R$ (20 NM)",
+                "$\\lambda_1$ (small)", "$\\lambda_1$ (20 NM)", "$\\lambda_2$ (small)", "$\\lambda_2$ (20 NM)"),
+  caption = "The four situations in the smaller boxes and in the boxes of about 20 × 20 NM, same time windows."
+)
+```
+
+The number of segments is `{r} paste(compare_sizes$seg_20, collapse = ", ")` in the larger boxes and `{r} paste(compare_sizes$seg_small, collapse = ", ")` in the smaller boxes (one-way, two-way, crossing and mixed, in that order). For all altitudes, the one-way and two-way situations give similar $R$ and eigenvalues in both box sizes. In the mixed box the two largest eigenvalues are closer to each other in the larger box. The crossing box changes most: $R$ is `{r} fmt(meas20$crossing$R)` instead of `{r} fmt(meas$crossing$R)`, and the detected flows are `{r} describe_flows(meas20$crossing)` instead of `{r} describe_flows(meas$crossing)`. The result for the crossing box therefore depends on the box size and the time window, and should be read with caution.
