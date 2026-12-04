@@ -1,5 +1,8 @@
 ---
 title: "Local air traffic flow structure sketch"
+format:
+  html:
+    embed-resources: true
 ---
 
 
